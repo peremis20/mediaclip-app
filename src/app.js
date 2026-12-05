@@ -21,7 +21,7 @@ function h(tag, props = {}, ...children) {
   for (const c of children.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
-const mount = (...nodes) => { app.replaceChildren(...nodes); };
+const mount = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); };
 
 function toast(msg, kind = 'info') {
   const t = h('div', { class: `toast ${kind}`, role: 'status' }, msg);
@@ -351,7 +351,7 @@ async function showProject(id) {
       ? h('div', { class: 'clips' }, ...p.clips.map((c) => clipCard(c)))
       : (!working && job?.status === 'completed' ? h('p', { class: 'muted' }, 'No strong moments were found in this video.') : null);
 
-    body.replaceChildren(head, statusCard, clips);
+    body.replaceChildren(...[head, statusCard, clips].filter(Boolean));
     if (working || (job?.status === 'queued')) pollTimer = setTimeout(render, 8000);
   };
   render();
