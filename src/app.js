@@ -336,11 +336,11 @@ async function showProject(id) {
     if (working) {
       const pct = job.status === 'queued' ? 0 : job.progress;
       statusCard = h('div', { class: 'card status' },
-        h('strong', {}, job.status === 'queued' ? 'Waiting for the video worker' : stepName(job.progress)),
+        h('strong', {}, job.status === 'queued' ? 'Waiting for the video worker' : (job.detail || stepName(job.progress))),
         h('div', { class: 'progress' }, h('div', { class: 'bar', style: `width:${Math.max(3, pct)}%` })),
         h('small', { class: 'muted' }, job.status === 'queued'
-          ? 'The worker checks for new videos every 10 minutes, then starts right away.'
-          : `${pct}% done. You can leave this page; we keep working.`));
+          ? 'It starts as soon as a worker is free. Keep the MediaClip Worker window open on your PC for YouTube links.'
+          : `${pct}% done. Updated ${ago(job.updated_at)}. You can leave this page; we keep working.`));
     } else if (job?.status === 'failed') {
       statusCard = h('div', { class: 'card status error' }, h('strong', {}, 'This video could not be processed'), h('p', {}, job.error || 'Unknown error'));
     } else if (job?.status === 'queued' && job.error) {
@@ -352,9 +352,16 @@ async function showProject(id) {
       : (!working && job?.status === 'completed' ? h('p', { class: 'muted' }, 'No strong moments were found in this video.') : null);
 
     body.replaceChildren(...[head, statusCard, clips].filter(Boolean));
-    if (working || (job?.status === 'queued')) pollTimer = setTimeout(render, 8000);
+    if (working || (job?.status === 'queued')) pollTimer = setTimeout(render, 5000);
   };
   render();
+}
+
+function ago(iso) {
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} hr ago`;
 }
 
 function stepName(pct) {
