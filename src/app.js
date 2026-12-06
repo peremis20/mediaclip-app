@@ -21,7 +21,7 @@ function h(tag, props = {}, ...children) {
   for (const c of children.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
-const mount = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); };
+const mount = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); window.scrollTo(0, 0); };
 
 function toast(msg, kind = 'info') {
   const t = h('div', { class: `toast ${kind}`, role: 'status' }, msg);
