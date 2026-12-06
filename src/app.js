@@ -534,12 +534,68 @@ function audienceWizard(existing) {
   render();
 }
 
+// Step 4 on the avatar page: a button to search, then the real communities found.
+function placesBox(a) {
+  const box = h('section', { class: 'card next', id: 'places' });
+  const fmtNum = (n) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+  const ext = (href, label, cls = 'ghost') => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, label);
+  const run = async (btn) => {
+    busy(btn, true, 'Searching…');
+    box.replaceChildren(h('div', { class: 'thinking', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+      h('h2', {}, `Finding where ${a.avatar?.name ?? 'they'} hang${a.avatar?.name ? 's' : ''} out`),
+      h('p', { class: 'muted' }, 'We search Reddit, YouTube and more, then keep only the places that fit. This takes about 30 seconds.')));
+    try { const n = await api(`/audiences/${a.id}/places`, { method: 'POST', body: {} }); a.places = n.places; render(); }
+    catch (err) { toast(errText(err), 'error'); render(); }
+  };
+  const render = () => {
+    const p = a.places;
+    if (!p) {
+      const btn = h('button', { class: 'primary small', onclick: () => run(btn) }, 'Find where they hang out');
+      box.className = 'card next';
+      box.replaceChildren(
+        h('div', {}, h('p', { class: 'eyebrow' }, 'Step 4'), h('h2', {}, 'Find where they hang out'),
+          h('p', { class: 'muted' }, 'We look for the Reddit communities, Facebook groups, YouTube channels and hashtags where people like this spend time.')),
+        btn);
+      return;
+    }
+    box.className = 'card found';
+    const again = h('button', { class: 'ghost', onclick: () => run(again) }, 'Search again');
+    const section = (title, sub, ...items) => h('div', { class: 'psec' }, h('h3', {}, title), sub ? h('p', { class: 'muted small' }, sub) : null, ...items);
+    box.replaceChildren(
+      h('div', { class: 'phead' }, h('div', {}, h('p', { class: 'eyebrow' }, 'Step 4'), h('h2', {}, 'Where they hang out')), again),
+      section('Reddit communities', p.reddit.length ? 'Real subreddits picked for this customer. Read the rules before you post.' : null,
+        p.reddit.length
+          ? h('div', { class: 'places' }, p.reddit.map((r) => h('div', { class: 'place' },
+              h('div', { class: 'ptop' }, h('strong', {}, `r/${r.name}`), h('span', { class: 'chip' }, `${fmtNum(r.subscribers)} members`)),
+              h('p', {}, r.why), r.description ? h('p', { class: 'muted small' }, r.description) : null,
+              ext(r.url, 'Open on Reddit'))))
+          : p.reddit_searches?.length
+            ? h('div', {}, h('p', { class: 'muted small' }, 'Reddit did not answer our search, so here are ready made searches to open yourself:'),
+                h('div', { class: 'chips' }, p.reddit_searches.map((q) => ext(q.url, q.query, 'chip link'))))
+            : h('p', { class: 'muted' }, 'No strong matches found on Reddit.')),
+      section('Facebook groups', p.facebook_tips || 'Facebook does not let apps search groups, so these open the search for you.',
+        h('div', { class: 'chips' }, p.facebook.map((f) => ext(f.url, f.query, 'chip link')))),
+      p.youtube.length ? section('YouTube channels they watch', 'Good for ad placements, collabs and seeing what content works.',
+        h('div', { class: 'places' }, p.youtube.map((c) => h('div', { class: 'place' },
+          h('div', { class: 'ptop' },
+            h('span', { class: 'yt' }, c.thumbnail ? h('img', { src: c.thumbnail, alt: '', width: '28', height: '28', referrerpolicy: 'no-referrer' }) : null, h('strong', {}, c.title)),
+            c.subscribers != null ? h('span', { class: 'chip' }, `${fmtNum(c.subscribers)} subs`) : null),
+          h('p', {}, c.why), ext(c.url, 'Open on YouTube'))))) : null,
+      p.hashtags.length ? section('Hashtags to watch and use', null,
+        h('div', { class: 'tags' }, p.hashtags.map((t) => h('div', { class: 'tag' }, h('strong', {}, `#${t.tag}`),
+          ext(t.instagram, 'Instagram', 'mini'), ext(t.tiktok, 'TikTok', 'mini'))))) : null,
+      p.engagement_tips?.length ? section('How to show up without being spammy', null, h('ul', { class: 'tips' }, p.engagement_tips.map((x) => h('li', {}, x)))) : null);
+  };
+  render();
+  return box;
+}
+
 async function showAvatar(id, preloaded) {
   stopPolling();
   const body = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
   mount(topbar(), layout('audience', h('main', { class: 'wrap narrow' },
     h('button', { class: 'link back', onclick: () => showAudience() }, '← All avatars'),
-    stepper(3), body)));
+    stepper(4), body)));
   let a = preloaded;
   if (!a) { try { a = await api(`/audiences/${id}`); } catch (err) { body.replaceChildren(h('p', { class: 'muted' }, errText(err))); return; } }
   const v = a.avatar ?? {};
@@ -575,10 +631,7 @@ async function showAvatar(id, preloaded) {
     h('div', { class: 'agrid two' },
       list('Messages that make them stop scrolling', v.message_angles),
       v.best_offer ? h('div', { class: 'acard' }, h('h3', {}, 'Best first offer'), h('p', {}, v.best_offer)) : null),
-    h('div', { class: 'card next' },
-      h('div', {}, h('p', { class: 'eyebrow' }, 'Step 4'), h('h2', {}, 'Find where they hang out'),
-        h('p', { class: 'muted' }, 'Next we will find the Facebook groups, Reddit communities and other places where people like this spend time.')),
-      h('span', { class: 'pill' }, 'Coming next')),
+    placesBox(a),
     h('div', { class: 'wactions' },
       h('button', { class: 'ghost', onclick: () => audienceWizard(a) }, 'Change my answers'),
       again));
