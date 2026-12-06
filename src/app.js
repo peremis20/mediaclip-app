@@ -563,10 +563,12 @@ function placesBox(a) {
     const section = (title, sub, ...items) => h('div', { class: 'psec' }, h('h3', {}, title), sub ? h('p', { class: 'muted small' }, sub) : null, ...items);
     box.replaceChildren(
       h('div', { class: 'phead' }, h('div', {}, h('p', { class: 'eyebrow' }, 'Step 4'), h('h2', {}, 'Where they hang out')), again),
-      section('Reddit communities', p.reddit.length ? 'Real subreddits picked for this customer. Read the rules before you post.' : null,
+      section('Reddit communities', p.reddit.length
+          ? (p.reddit_source === 'google' ? 'Found through Google search. Open each one to check it is active, and read the rules before you post.' : 'Real subreddits picked for this customer. Read the rules before you post.')
+          : null,
         p.reddit.length
           ? h('div', { class: 'places' }, p.reddit.map((r) => h('div', { class: 'place' },
-              h('div', { class: 'ptop' }, h('strong', {}, `r/${r.name}`), h('span', { class: 'chip' }, `${fmtNum(r.subscribers)} members`)),
+              h('div', { class: 'ptop' }, h('strong', {}, `r/${r.name}`), r.subscribers >= 0 ? h('span', { class: 'chip' }, `${fmtNum(r.subscribers)} members`) : null),
               h('p', {}, r.why), r.description ? h('p', { class: 'muted small' }, r.description) : null,
               ext(r.url, 'Open on Reddit'))))
           : p.reddit_searches?.length
