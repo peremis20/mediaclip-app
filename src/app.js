@@ -188,6 +188,18 @@ function topbar() {
       h('button', { class: 'ghost', onclick: async () => { await auth.signOut().catch(() => {}); user = null; showAuth(); } }, 'Sign out')));
 }
 
+// Left menu: Shorts and Audience. On phones it becomes a row of tabs above the page.
+function layout(active, main) {
+  const item = (key, icon, label, go) => h('button', {
+    class: `navitem${active === key ? ' active' : ''}`, 'aria-current': active === key ? 'page' : null, onclick: go,
+  }, h('span', { class: 'navicon', 'aria-hidden': 'true' }, icon), label);
+  return h('div', { class: 'layout' },
+    h('nav', { class: 'side', 'aria-label': 'Main menu' },
+      item('shorts', '▶', 'Shorts', () => showDashboard()),
+      item('audience', '◎', 'Audience', () => showAudience())),
+    main);
+}
+
 const STATUS = {
   created: 'New', processing: 'Working', ready: 'Clips ready', failed: 'Failed', no_clips: 'No clips found',
   queued: 'Waiting', running: 'Working', completed: 'Done', pending_upload: 'Uploading', uploaded: 'Uploaded', processed: 'Done',
@@ -248,7 +260,7 @@ async function showDashboard() {
     progress,
     go);
 
-  mount(topbar(), h('main', { class: 'wrap' },
+  mount(topbar(), layout('shorts', h('main', { class: 'wrap' },
     h('section', { class: 'hero' },
       h('p', { class: 'eyebrow' }, 'Your clip studio'),
       h('h1', {}, 'Turn long videos into ', h('span', {}, 'Shorts'), '.')),
@@ -258,7 +270,7 @@ async function showDashboard() {
         h('h2', {}, 'YouTube'),
         h('p', { class: 'muted' }, 'Connect your channel to import your own videos by link.'),
         channelsBox)),
-    h('section', { class: 'section' }, h('h2', {}, 'Your projects'), list)));
+    h('section', { class: 'section' }, h('h2', {}, 'Your projects'), list))));
 
   loadChannels(channelsBox);
   loadProjects(list);
@@ -317,9 +329,9 @@ async function uploadFile(projectId, f, onProgress) {
 async function showProject(id) {
   stopPolling();
   const body = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
-  mount(topbar(), h('main', { class: 'wrap' },
+  mount(topbar(), layout('shorts', h('main', { class: 'wrap' },
     h('button', { class: 'link back', onclick: () => showDashboard() }, '← All projects'),
-    body));
+    body)));
 
   const render = async () => {
     let p;
@@ -406,6 +418,170 @@ async function download(c) {
     const a = h('a', { href: downloadUrl || url, rel: 'noopener' });
     document.body.append(a); a.click(); a.remove();
   } catch (err) { toast(errText(err), 'error'); }
+}
+
+// ---------- Audience: company → product → customer avatar ----------
+const AUDIENCE_STEPS = ['Company', 'Product', 'Customer avatar', 'Where they hang out'];
+
+function stepper(current) {
+  return h('ol', { class: 'stepper', 'aria-label': 'Steps' },
+    AUDIENCE_STEPS.map((label, i) => {
+      const n = i + 1;
+      const state = n < current ? 'done' : n === current ? 'now' : 'next';
+      return h('li', { class: state, 'aria-current': n === current ? 'step' : null },
+        h('span', { class: 'dot' }, n < current ? '✓' : String(n)), h('span', { class: 'slabel' }, label));
+    }));
+}
+
+function textArea(label, attrs, hint) {
+  const input = h('textarea', { rows: '3', ...attrs });
+  return { wrap: h('label', { class: 'field' }, h('span', {}, label), hint ? h('small', { class: 'muted hint' }, hint) : null, input), input };
+}
+
+async function showAudience() {
+  stopPolling();
+  const s = await auth.getSession().catch(() => null);
+  if (!s?.data?.session) return showAuth();
+  user = s.data.user;
+  const list = h('div', { class: 'projects' }, h('p', { class: 'muted' }, 'Loading…'));
+  mount(topbar(), layout('audience', h('main', { class: 'wrap' },
+    h('section', { class: 'hero' },
+      h('p', { class: 'eyebrow' }, 'Audience finder'),
+      h('h1', {}, 'Find the people who will ', h('span', {}, 'buy'), '.'),
+      h('p', { class: 'muted lead' }, 'Tell us about your company and your product. We build a clear picture of your ideal customer, then help you find where they spend time.')),
+    h('div', { class: 'card start' },
+      h('div', {}, h('h2', {}, 'Start with a product'), h('p', { class: 'muted' }, 'Two short steps. About 2 minutes.')),
+      h('button', { class: 'primary small', onclick: () => audienceWizard() }, 'Start')),
+    h('section', { class: 'section' }, h('h2', {}, 'Your customer avatars'), list))));
+  try {
+    const { audiences } = await api('/audiences');
+    if (!audiences.length) return list.replaceChildren(h('p', { class: 'muted' }, 'No avatars yet. Click Start to make your first one.'));
+    list.replaceChildren(...audiences.map((a) => h('button', { class: 'project', onclick: () => showAvatar(a.id) },
+      h('div', {}, h('strong', {}, a.product_name),
+        h('small', { class: 'muted' }, `${a.company_name} · ${a.avatar_name ? `Avatar: ${a.avatar_name}` : 'No avatar yet'}`)),
+      h('span', { class: 'pill ready' }, 'View'))));
+  } catch (err) { list.replaceChildren(h('p', { class: 'muted' }, errText(err))); }
+}
+
+// Two question steps, then the avatar is made. `existing` is set when changing the answers of a saved avatar.
+function audienceWizard(existing) {
+  stopPolling();
+  const data = structuredClone(existing?.inputs ?? { company: {}, product: {} });
+  let step = 1;
+
+  const render = () => {
+    if (step === 1) {
+      const name = field('Company name', { type: 'text', required: true, maxlength: '120', value: data.company.name ?? '', placeholder: 'Peremis' });
+      const site = field('Website (optional)', { type: 'text', maxlength: '200', value: data.company.website ?? '', placeholder: 'peremis.com' });
+      const what = textArea('What does your company do?', { required: true, maxlength: '1500', placeholder: 'We sell natural supplements online for busy families.' });
+      what.input.value = data.company.description ?? '';
+      const market = field('Where do you sell? (optional)', { type: 'text', maxlength: '200', value: data.company.market ?? '', placeholder: 'United States, online' });
+      const form = h('form', { class: 'card wizard', onsubmit: (e) => {
+        e.preventDefault();
+        data.company = { name: name.input.value.trim(), website: site.input.value.trim(), description: what.input.value.trim(), market: market.input.value.trim() };
+        step = 2; render();
+      } },
+        h('h2', {}, 'Tell us about your company'),
+        name.wrap, site.wrap, what.wrap, market.wrap,
+        h('div', { class: 'wactions' },
+          h('button', { class: 'ghost', type: 'button', onclick: () => (existing ? showAvatar(existing.id) : showAudience()) }, 'Cancel'),
+          h('button', { class: 'primary small', type: 'submit' }, 'Next')));
+      page(form);
+      name.input.focus();
+    }
+
+    if (step === 2) {
+      const pname = field('Product name', { type: 'text', required: true, maxlength: '120', value: data.product.name ?? '', placeholder: 'Sea Moss Gel' });
+      const what = textArea('What does it do for the customer?', { required: true, maxlength: '2000', placeholder: 'Daily minerals that help with energy and immunity.' });
+      what.input.value = data.product.description ?? '';
+      const price = field('Price (optional)', { type: 'text', maxlength: '80', value: data.product.price ?? '', placeholder: '$39' });
+      const who = textArea('Who buys it today? (optional)', { maxlength: '1500', placeholder: 'Mostly moms in their 30s and 40s who like natural products.' }, 'Skip this if you are not sure. We will figure it out.');
+      who.input.value = data.product.customers ?? '';
+      const diff = textArea('What makes it different? (optional)', { maxlength: '1500', placeholder: 'Wildcrafted, no fillers, made in small batches.' });
+      diff.input.value = data.product.different ?? '';
+      const go = h('button', { class: 'primary small', type: 'submit' }, existing ? 'Make a new avatar' : 'Create my avatar');
+      const save = () => { data.product = { name: pname.input.value.trim(), description: what.input.value.trim(), price: price.input.value.trim(), customers: who.input.value.trim(), different: diff.input.value.trim() }; };
+      const form = h('form', { class: 'card wizard', onsubmit: async (e) => {
+        e.preventDefault(); save();
+        step = 3; render();
+        try {
+          const a = existing
+            ? await api(`/audiences/${existing.id}/avatar`, { method: 'POST', body: data })
+            : await api('/audiences', { method: 'POST', body: data });
+          showAvatar(a.id, a);
+        } catch (err) { toast(errText(err), 'error'); step = 2; render(); }
+      } },
+        h('h2', {}, 'Tell us about your product'),
+        pname.wrap, what.wrap, price.wrap, who.wrap, diff.wrap,
+        h('div', { class: 'wactions' },
+          h('button', { class: 'ghost', type: 'button', onclick: () => { save(); step = 1; render(); } }, 'Back'),
+          go));
+      page(form);
+      pname.input.focus();
+    }
+
+    if (step === 3) {
+      page(h('div', { class: 'card wizard thinking', role: 'status' },
+        h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+        h('h2', {}, 'Building your customer avatar'),
+        h('p', { class: 'muted' }, `We are studying ${data.product.name} and the people most likely to buy it. This takes about 20 seconds.`)));
+    }
+  };
+
+  const page = (content) => mount(topbar(), layout('audience', h('main', { class: 'wrap narrow' },
+    h('button', { class: 'link back', onclick: () => (existing ? showAvatar(existing.id) : showAudience()) }, existing ? '← Back to the avatar' : '← All avatars'),
+    stepper(step), content)));
+  render();
+}
+
+async function showAvatar(id, preloaded) {
+  stopPolling();
+  const body = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
+  mount(topbar(), layout('audience', h('main', { class: 'wrap narrow' },
+    h('button', { class: 'link back', onclick: () => showAudience() }, '← All avatars'),
+    stepper(3), body)));
+  let a = preloaded;
+  if (!a) { try { a = await api(`/audiences/${id}`); } catch (err) { body.replaceChildren(h('p', { class: 'muted' }, errText(err))); return; } }
+  const v = a.avatar ?? {};
+  const initials = String(v.name ?? '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const list = (title, items) => (items?.length ? h('div', { class: 'acard' }, h('h3', {}, title), h('ul', {}, items.map((x) => h('li', {}, x)))) : null);
+  const chips = (title, items) => (items?.length ? h('div', { class: 'acard' }, h('h3', {}, title), h('div', { class: 'chips' }, items.map((x) => h('span', { class: 'chip' }, x)))) : null);
+  const fact = (label, value) => (value ? h('div', { class: 'fact' }, h('small', { class: 'muted' }, label), h('strong', {}, value)) : null);
+
+  const again = h('button', { class: 'ghost', onclick: async () => {
+    busy(again, true, 'Making a new version…');
+    try { const n = await api(`/audiences/${a.id}/avatar`, { method: 'POST', body: {} }); toast('Here is a fresh version.', 'success'); showAvatar(n.id, n); }
+    catch (err) { toast(errText(err), 'error'); busy(again, false, 'Make a new version'); }
+  } }, 'Make a new version');
+
+  body.replaceChildren(
+    h('section', { class: 'card persona' },
+      h('div', { class: 'phead' },
+        h('div', { class: 'who2' },
+          h('div', { class: 'avatar', 'aria-hidden': 'true' }, initials),
+          h('div', {}, h('p', { class: 'eyebrow' }, `Ideal customer for ${a.product_name}`), h('h1', {}, v.name), h('p', { class: 'muted' }, v.headline)))),
+      h('div', { class: 'facts' },
+        fact('Age', v.age_range), fact('Gender', v.gender), fact('Lives in', v.location), fact('Work', v.occupation),
+        fact('Income', v.income), fact('Family', v.family), fact('Education', v.education)),
+      v.summary ? h('p', { class: 'summary' }, v.summary) : null,
+      v.day_in_life ? h('div', { class: 'acard' }, h('h3', {}, 'A day in their life'), h('p', {}, v.day_in_life)) : null),
+    h('div', { class: 'agrid' },
+      list('What they want', v.goals), list('What hurts', v.pains), list('What they worry about', v.fears),
+      list('What makes them buy', v.buying_triggers), list('Why they hold back', v.objections), list('What they care about', v.values)),
+    h('div', { class: 'agrid' },
+      chips('Words they use', v.words_they_use), chips('Brands they like', v.brands_they_like), chips('What they watch, read and follow', v.media_they_follow)),
+    v.platforms?.length ? h('div', { class: 'acard wide' }, h('h3', {}, 'Where they spend time online'),
+      h('div', { class: 'places' }, v.platforms.map((p) => h('div', { class: 'place' }, h('strong', {}, p.name), h('p', { class: 'muted' }, p.why))))) : null,
+    h('div', { class: 'agrid two' },
+      list('Messages that make them stop scrolling', v.message_angles),
+      v.best_offer ? h('div', { class: 'acard' }, h('h3', {}, 'Best first offer'), h('p', {}, v.best_offer)) : null),
+    h('div', { class: 'card next' },
+      h('div', {}, h('p', { class: 'eyebrow' }, 'Step 4'), h('h2', {}, 'Find where they hang out'),
+        h('p', { class: 'muted' }, 'Next we will find the Facebook groups, Reddit communities and other places where people like this spend time.')),
+      h('span', { class: 'pill' }, 'Coming next')),
+    h('div', { class: 'wactions' },
+      h('button', { class: 'ghost', onclick: () => audienceWizard(a) }, 'Change my answers'),
+      again));
 }
 
 // ---------- Start ----------
